@@ -1,0 +1,30 @@
+{
+  "name": "g2-duet-agent",
+  "version": "1.0.0",
+  "description": "Even Realities G2 Custom Agent server (OpenAI-compatible) on Netlify, answered by Claude",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hsm1079819-a11y/g2-duet-agent.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/hsm1079819-a11y/g2-duet-agent/issues"
+  },
+  "homepage": "https://github.com/hsm1079819-a11y/g2-duet-agent#readme",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "@netlify/blobs": "^11.1.13",
+    "@netlify/functions": "^7.0.0"
+  },
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^5.9.3"
+  }
+}
