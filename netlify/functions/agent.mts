@@ -10,7 +10,7 @@
 // Netlify environment variables (never put these in code):
 //   GEMINI_API_KEY       required  Gemini API key from Google AI Studio
 //   AGENT_TOKEN          required  the token you type into the Even app
-//   GEMINI_MODEL         optional  default gemini-3.8-flash
+//   GEMINI_MODEL         optional  default gemini-4-hydrogen
 //   GEMINI_FALLBACK_MODELS optional comma list tried when the main model is busy (503)
 //                        or out of free quota (429); each model has its own quota
 //   GEMINI_THINKING      optional  MINIMAL | LOW | MEDIUM | HIGH | OFF (default LOW = fast)
@@ -22,8 +22,8 @@ import { getStore } from "@netlify/blobs";
 import type { Config } from "@netlify/functions";
 import { createHash, timingSafeEqual } from "node:crypto";
 
-const MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
-const FALLBACK_MODELS = (process.env.GEMINI_FALLBACK_MODELS ?? "gemini-flash-lite-latest,gemini-3.1-flash-lite,gemini-2.5-flash")
+const MODEL = process.env.GEMINI_MODEL || "gemini-4-hydrogen";
+const FALLBACK_MODELS = (process.env.GEMINI_FALLBACK_MODELS ?? "gemini-3.8-flash,gemini-flash-lite-latest,gemini-3.1-flash-lite,gemini-2.5-flash")
   .split(",")
   .map((m) => m.trim())
   .filter((m) => m && m !== MODEL);
