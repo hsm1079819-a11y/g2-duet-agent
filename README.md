@@ -1,7 +1,7 @@
 # g2-duet-agent
 
 Even Realities G2 안경의 **Even AI > 사용자 지정 에이전트(Custom Agent)** 에 연결하는 서버입니다.
-Netlify에서 돌아가므로 노트북을 켜 둘 필요가 없습니다. 답은 Anthropic Claude가 한국어로 짧게 만듭니다.
+Netlify에서 돌아가므로 노트북을 켜 둘 필요가 없습니다. 답은 Google Gemini API(Google AI Studio 무료 등급)가 한국어로 짧게 만듭니다.
 
 ## 동작
 
@@ -15,16 +15,16 @@ Netlify에서 돌아가므로 노트북을 켜 둘 필요가 없습니다. 답�
   - 6시간 동안 말이 없으면 새 대화로 시작합니다. 최근 20번의 질문·답만 기억합니다.
   - 안경에 **"새 대화"**, **"초기화"**, **"리셋"** 이라고 말하면 바로 새 대화로 시작합니다.
 - `stream: true` 요청이 오면 OpenAI SSE 형식으로 답합니다. 그 밖에는 `application/json` 으로 답합니다.
-- Claude 쪽 오류(키 오류, 크레딧 부족 등)도 HTTP 200으로 돌려주고, 이유를 한 줄로 안경에 띄웁니다.
+- Gemini 쪽 오류(키 오류, 무료 사용량 초과 등)도 HTTP 200으로 돌려주고, 이유를 한 줄로 안경에 띄웁니다.
 
 ## 환경변수 (Netlify > Site configuration > Environment variables)
 
 | 이름 | 필수 | 값 |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | 예 | Anthropic 콘솔에서 만든 API 키 |
+| `GEMINI_API_KEY` | 예 | Google AI Studio(aistudio.google.com)에서 받은 API 키 |
 | `AGENT_TOKEN` | 예 | 직접 정한 긴 무작위 문자열. Even 앱의 Token 칸에도 같은 값을 넣습니다 |
-| `AGENT_MODEL` | 아니오 | 기본값 `claude-opus-5-5`. 더 싸게 쓰려면 `claude-sonnet-5-5` 또는 `claude-haiku-5-5` |
-| `AGENT_EFFORT` | 아니오 | 기본값 `low` (가장 빠름). 더 깊게 생각하게 하려면 `medium` / `high` |
+| `GEMINI_MODEL` | 아니오 | 기본값 `gemini-3.8-flash`. AI Studio에서 무료로 표시된 다른 모델 이름으로 바꿀 수 있음 |
+| `GEMINI_THINKING` | 아니오 | 기본값 `LOW` (빠름). `MINIMAL` / `MEDIUM` / `HIGH` / `OFF`. 지원하지 않는 모델이면 자동으로 끄고 다시 시도 |
 | `HISTORY_TTL_MINUTES` | 아니오 | 기본값 `360`. 이 시간 동안 말이 없으면 새 대화로 시작 |
 | `MAX_HISTORY_TURNS` | 아니오 | 기본값 `20`. 기억할 질문·답 수 |
 
@@ -46,6 +46,11 @@ curl -s "$HOST/v1/chat/completions" \
 
 ## 파일
 
-- `netlify/functions/agent.mts`: 서버 코드 전체 (두 경로, 인증, 대화 기록, Claude 호출)
+- `netlify/functions/agent.mts`: 서버 코드 전체 (두 경로, 인증, 대화 기록, Gemini 호출)
 - `netlify.toml`: Netlify 설정
 - `public/index.html`: 사이트 첫 화면 안내문 (기능 없음)
+
+## 무료 등급 주의
+
+- 무료 등급(Unpaid Services)에서는 구글이 질문과 답을 서비스 개선에 쓸 수 있고, 사람이 검토할 수도 있습니다. 민감한 개인정보는 말하지 마세요.
+- 무료 한도는 프로젝트마다 다르고 자주 바뀝니다. AI Studio의 사용량(Rate limit) 화면에서 확인하세요. 한도를 넘으면 안경에 "무료 사용량을 다 썼어요"가 뜹니다.

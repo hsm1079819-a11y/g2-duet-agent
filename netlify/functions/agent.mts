@@ -1,27 +1,27 @@
-// Even Realities G2 "Custom Agent" endpoint, OpenAI-compatible, answered by Claude.
+// Even Realities G2 "Custom Agent" endpoint, OpenAI-compatible, answered by Google Gemini.
 //
 //   GET  /v1/models            -> {"object":"list","data":[{"id":"..."}]}
 //   POST /v1/chat/completions  -> {"choices":[{"message":{"content":"..."}}], ...}
 //
 // Both paths require `Authorization: Bearer <AGENT_TOKEN>`.
 // The Even app sends only the latest message, so the conversation history is
-// kept server-side in Netlify Blobs and replayed to Claude on every turn.
+// kept server-side in Netlify Blobs and replayed to Gemini on every turn.
 //
 // Netlify environment variables (never put these in code):
-//   ANTHROPIC_API_KEY    required  Anthropic API key
+//   GEMINI_API_KEY       required  Gemini API key from Google AI Studio
 //   AGENT_TOKEN          required  the token you type into the Even app
-//   AGENT_MODEL         optional  default claude-opus-5-5
-//   AGENT_EFFORT        optional  low | medium | high (default low = fastest)
+//   GEMINI_MODEL         optional  default gemini-3.8-flash
+//   GEMINI_THINKING      optional  MINIMAL | LOW | MEDIUM | HIGH | OFF (default LOW = fast)
 //   HISTORY_TTL_MINUTES  optional  start fresh after this much silence (default 360)
 //   MAX_HISTORY_TURNS    optional  question/answer pairs kept (default 20)
 
-import Anthropic from "@anthropic-ai/sdk";
+import { ApiError, GoogleGenAI, ThinkingLevel, type Content } from "@google/genai";
 import { getStore } from "@netlify/blobs";
 import type { Config } from "@netlify/functions";
 import { createHash, timingSafeEqual } from "node:crypto";
 
-const MODEL = process.env.AGENT_MODEL || "claude-opus-5-5";
-const EFFORT = (process.env.AGENT_EFFORT || "low") as "low" | "medium" | "high";
+const MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+const THINKING = (process.env.GEMINI_THINKING || "LOW").toUpperCase();
 const HISTORY_TTL_MS = Number(process.env.HISTORY_TTL_MINUTES || 360) * 60_000;
 const MAX_TURNS = Number(process.env.MAX_HISTORY_TURNS || 20);
 const PUBLIC_MODEL_ID = "openclaw"; // what the Even app asks for; any id works
@@ -42,7 +42,11 @@ const RESET_WORDS = ["새 대화", "새대화", "대화 초기화", "초기화",
 type Turn = { role: "user" | "assistant"; content: string };
 type Conversation = { updatedAt: number; turns: Turn[] };
 
-const anthropic = new Anthropic(); // reads ANTHROPIC_API_KEY
+// GEMINI_BASE_URL is only for local testing against a fake server.
+const gemini = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  ...(process.env.GEMINI_BASE_URL ? { httpOptions: { baseUrl: process.env.GEMINI_BASE_URL } } : {}),
+});
 
 // ---------- helpers ----------
 
@@ -151,45 +155,55 @@ function streamResponse(content: string, model: string): Response {
   });
 }
 
-// ---------- Claude ----------
+// ---------- Gemini ----------
 
-async function askClaude(history: Turn[], question: string): Promise<string> {
-  const response = await anthropic.beta.messages.create({
+async function generate(contents: Content[], useThinking: boolean) {
+  const thinkingLevel = (ThinkingLevel as Record<string, string>)[THINKING] as ThinkingLevel | undefined;
+  return gemini.models.generateContent({
     model: MODEL,
-    max_tokens: 4000, // includes thinking; the answer itself is kept short by the prompt
-    system: SYSTEM_PROMPT,
-    output_config: { effort: EFFORT },
-    // On a safety decline, let the API retry on a suitable fallback model.
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-    messages: [
-      ...history,
-      { role: "user", content: question },
-      { role: "system", content: `현재 한국 시각: ${nowKST()}` },
-    ],
+    contents,
+    config: {
+      systemInstruction: `${SYSTEM_PROMPT}\n\n현재 한국 시각: ${nowKST()}`,
+      maxOutputTokens: 4000, // the answer itself is kept short by the prompt
+      ...(useThinking && thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
+    },
   });
+}
 
-  if (response.stop_reason === "refusal") {
+async function askGemini(history: Turn[], question: string): Promise<string> {
+  const contents: Content[] = [
+    ...history.map((t) => ({ role: t.role === "assistant" ? "model" : "user", parts: [{ text: t.content }] })),
+    { role: "user", parts: [{ text: question }] },
+  ];
+
+  let response;
+  try {
+    response = await generate(contents, true);
+  } catch (err) {
+    // Older models reject thinkingLevel: retry once without it.
+    if (err instanceof ApiError && err.status === 400 && THINKING !== "OFF") {
+      response = await generate(contents, false);
+    } else {
+      throw err;
+    }
+  }
+
+  const finish = response.candidates?.[0]?.finishReason;
+  if (response.promptFeedback?.blockReason || finish === "SAFETY" || finish === "PROHIBITED_CONTENT") {
     return "그 질문에는 답하기 어려워요.";
   }
-  const text = response.content
-    .filter((b): b is Extract<typeof b, { type: "text" }> => b.type === "text")
-    .map((b) => b.text)
-    .join("")
-    .trim();
-  return plain(text) || "답을 만들지 못했어요. 다시 말씀해 주세요.";
+  return plain(response.text ?? "") || "답을 만들지 못했어요. 다시 말씀해 주세요.";
 }
 
 function friendlyError(err: unknown): string {
-  if (err instanceof Anthropic.AuthenticationError) return "서버 설정 오류: Anthropic API 키를 확인해 주세요.";
-  if (err instanceof Anthropic.PermissionDeniedError) return "서버 설정 오류: API 키 권한을 확인해 주세요.";
-  if (err instanceof Anthropic.RateLimitError) return "요청이 많아요. 잠시 후 다시 물어봐 주세요.";
-  if (err instanceof Anthropic.BadRequestError) {
-    const msg = String((err as any).message || "");
-    if (/credit|balance|billing/i.test(msg)) return "Anthropic 크레딧이 부족해요. 결제 설정을 확인해 주세요.";
-    return "요청을 처리하지 못했어요. 다시 시도해 주세요.";
+  if (err instanceof ApiError) {
+    if (err.status === 429) return "오늘 무료 사용량을 다 썼거나 요청이 너무 잦아요. 잠시 후 다시 물어봐 주세요.";
+    if (err.status === 401 || err.status === 403) return "서버 설정 오류: Gemini API 키를 확인해 주세요.";
+    if (err.status === 400 && /API key/i.test(err.message)) return "서버 설정 오류: Gemini API 키를 확인해 주세요.";
+    if (err.status === 404) return "서버 설정 오류: GEMINI_MODEL 모델 이름을 확인해 주세요.";
+    if (err.status === 400) return "요청을 처리하지 못했어요. 다시 시도해 주세요.";
+    return "Gemini 서버가 잠시 응답하지 않아요. 다시 시도해 주세요.";
   }
-  if (err instanceof Anthropic.APIError) return "Claude 서버가 잠시 응답하지 않아요. 다시 시도해 주세요.";
   return "연결 서버 오류가 났어요. 잠시 후 다시 시도해 주세요.";
 }
 
@@ -223,9 +237,9 @@ async function handleChat(req: Request): Promise<Response> {
 
   let answer: string;
   try {
-    answer = await askClaude(history, question);
+    answer = await askGemini(history, question);
   } catch (err) {
-    console.error("Claude call failed:", err);
+    console.error("Gemini call failed:", err);
     return reply(friendlyError(err)); // 200 so the message shows on the glasses
   }
 
@@ -240,8 +254,8 @@ async function handleChat(req: Request): Promise<Response> {
 export default async (req: Request): Promise<Response> => {
   const { pathname } = new URL(req.url);
 
-  if (!process.env.AGENT_TOKEN || !process.env.ANTHROPIC_API_KEY) {
-    return openAIError("Server is missing AGENT_TOKEN or ANTHROPIC_API_KEY.", 500, "server_error");
+  if (!process.env.AGENT_TOKEN || !process.env.GEMINI_API_KEY) {
+    return openAIError("Server is missing AGENT_TOKEN or GEMINI_API_KEY.", 500, "server_error");
   }
   if (!authorized(req)) {
     return openAIError("Invalid or missing bearer token.", 401, "authentication_error");

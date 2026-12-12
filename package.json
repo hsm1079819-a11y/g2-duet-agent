@@ -17,7 +17,7 @@
   },
   "homepage": "https://github.com/hsm1079819-a11y/g2-duet-agent#readme",
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.20.0",
+    "@google/genai": "^3.9.0",
     "@netlify/blobs": "^11.1.13",
     "@netlify/functions": "^7.0.0"
   },
