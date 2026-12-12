@@ -11,6 +11,8 @@
 //   GEMINI_API_KEY       required  Gemini API key from Google AI Studio
 //   AGENT_TOKEN          required  the token you type into the Even app
 //   GEMINI_MODEL         optional  default gemini-3.8-flash
+//   GEMINI_FALLBACK_MODELS optional comma list tried when the main model is busy (503)
+//                        or out of free quota (429); each model has its own quota
 //   GEMINI_THINKING      optional  MINIMAL | LOW | MEDIUM | HIGH | OFF (default LOW = fast)
 //   HISTORY_TTL_MINUTES  optional  start fresh after this much silence (default 360)
 //   MAX_HISTORY_TURNS    optional  question/answer pairs kept (default 20)
@@ -21,6 +23,12 @@ import type { Config } from "@netlify/functions";
 import { createHash, timingSafeEqual } from "node:crypto";
 
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+const FALLBACK_MODELS = (process.env.GEMINI_FALLBACK_MODELS ?? "gemini-flash-lite-latest,gemini-3.1-flash-lite,gemini-2.5-flash")
+  .split(",")
+  .map((m) => m.trim())
+  .filter((m) => m && m !== MODEL);
+const TIME_BUDGET_MS = 22_000; // stop trying more models after this, so the app gets an answer in time
+const PER_MODEL_TIMEOUT_MS = 10_000; // a hung model must not use up the whole budget
 const THINKING = (process.env.GEMINI_THINKING || "LOW").toUpperCase();
 const HISTORY_TTL_MS = Number(process.env.HISTORY_TTL_MINUTES || 360) * 60_000;
 const MAX_TURNS = Number(process.env.MAX_HISTORY_TURNS || 20);
@@ -157,17 +165,24 @@ function streamResponse(content: string, model: string): Response {
 
 // ---------- Gemini ----------
 
-async function generate(contents: Content[], useThinking: boolean) {
+async function generate(model: string, contents: Content[], useThinking: boolean, timeoutMs: number) {
   const thinkingLevel = (ThinkingLevel as Record<string, string>)[THINKING] as ThinkingLevel | undefined;
   return gemini.models.generateContent({
-    model: MODEL,
+    model,
     contents,
     config: {
       systemInstruction: `${SYSTEM_PROMPT}\n\n현재 한국 시각: ${nowKST()}`,
       maxOutputTokens: 4000, // the answer itself is kept short by the prompt
+      abortSignal: AbortSignal.timeout(timeoutMs),
       ...(useThinking && thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
     },
   });
+}
+
+// Busy (5xx), out of quota (429), unknown model (404) or timed out: try the next model.
+function shouldTryNextModel(err: unknown): boolean {
+  if (err instanceof ApiError) return err.status === 429 || err.status === 404 || err.status >= 500;
+  return err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError");
 }
 
 async function askGemini(history: Turn[], question: string): Promise<string> {
@@ -176,17 +191,33 @@ async function askGemini(history: Turn[], question: string): Promise<string> {
     { role: "user", parts: [{ text: question }] },
   ];
 
+  const started = Date.now();
+  const models = [MODEL, ...FALLBACK_MODELS];
   let response;
-  try {
-    response = await generate(contents, true);
-  } catch (err) {
-    // Older models reject thinkingLevel: retry once without it.
-    if (err instanceof ApiError && err.status === 400 && THINKING !== "OFF") {
-      response = await generate(contents, false);
-    } else {
-      throw err;
+  let lastError: unknown;
+  for (const [i, model] of models.entries()) {
+    const remaining = TIME_BUDGET_MS - (Date.now() - started);
+    if (remaining < 3_000) break;
+    try {
+      try {
+        response = await generate(model, contents, true, Math.min(remaining, PER_MODEL_TIMEOUT_MS));
+      } catch (err) {
+        // Older models reject thinkingLevel: retry once without it.
+        if (err instanceof ApiError && err.status === 400 && THINKING !== "OFF") {
+          response = await generate(model, contents, false, Math.min(PER_MODEL_TIMEOUT_MS, Math.max(3_000, TIME_BUDGET_MS - (Date.now() - started))));
+        } else {
+          throw err;
+        }
+      }
+      if (i > 0) console.log(`Answered by fallback model ${model}`);
+      break;
+    } catch (err) {
+      lastError = err;
+      console.error(`Gemini call failed on ${model}:`, err);
+      if (!shouldTryNextModel(err)) throw err;
     }
   }
+  if (!response) throw lastError ?? new Error("No Gemini model answered in time");
 
   const finish = response.candidates?.[0]?.finishReason;
   if (response.promptFeedback?.blockReason || finish === "SAFETY" || finish === "PROHIBITED_CONTENT") {
@@ -203,6 +234,9 @@ function friendlyError(err: unknown): string {
     if (err.status === 404) return "서버 설정 오류: GEMINI_MODEL 모델 이름을 확인해 주세요.";
     if (err.status === 400) return "요청을 처리하지 못했어요. 다시 시도해 주세요.";
     return "Gemini 서버가 잠시 응답하지 않아요. 다시 시도해 주세요.";
+  }
+  if (err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError")) {
+    return "Gemini 응답이 너무 늦어요. 잠시 후 다시 물어봐 주세요.";
   }
   return "연결 서버 오류가 났어요. 잠시 후 다시 시도해 주세요.";
 }
@@ -239,7 +273,7 @@ async function handleChat(req: Request): Promise<Response> {
   try {
     answer = await askGemini(history, question);
   } catch (err) {
-    console.error("Gemini call failed:", err);
+    console.error("All Gemini attempts failed:", err);
     return reply(friendlyError(err)); // 200 so the message shows on the glasses
   }
 
