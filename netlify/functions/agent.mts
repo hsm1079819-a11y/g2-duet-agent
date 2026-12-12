@@ -23,7 +23,7 @@ import type { Config } from "@netlify/functions";
 import { createHash, timingSafeEqual } from "node:crypto";
 
 const MODEL = process.env.GEMINI_MODEL || "gemini-4-hydrogen";
-const FALLBACK_MODELS = (process.env.GEMINI_FALLBACK_MODELS ?? "gemini-3.8-flash,gemini-flash-lite-latest,gemini-3.1-flash-lite,gemini-2.5-flash")
+const FALLBACK_MODELS = (process.env.GEMINI_FALLBACK_MODELS ?? "gemini-3.1-flash-lite,gemini-3.8-flash,gemini-2.5-flash")
   .split(",")
   .map((m) => m.trim())
   .filter((m) => m && m !== MODEL);

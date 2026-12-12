@@ -24,7 +24,7 @@ Netlify에서 돌아가므로 노트북을 켜 둘 필요가 없습니다. 답�
 | `GEMINI_API_KEY` | 예 | Google AI Studio(aistudio.google.com)에서 받은 API 키 |
 | `AGENT_TOKEN` | 예 | 직접 정한 긴 무작위 문자열. Even 앱의 Token 칸에도 같은 값을 넣습니다 |
 | `GEMINI_MODEL` | 아니오 | 기본값 `gemini-4-hydrogen`. AI Studio에서 무료로 표시된 다른 모델 이름으로 바꿀 수 있음 |
-| `GEMINI_FALLBACK_MODELS` | 아니오 | 기본 모델이 바쁘거나(503) 무료 한도를 넘으면(429) 차례로 시도할 모델들, 쉼표로 구분. 기본값 `gemini-3.8-flash,gemini-flash-lite-latest,gemini-3.1-flash-lite,gemini-2.5-flash` |
+| `GEMINI_FALLBACK_MODELS` | 아니오 | 기본 모델이 바쁘거나(503) 무료 한도를 넘으면(429) 차례로 시도할 모델들, 쉼표로 구분. 기본값 `gemini-3.1-flash-lite,gemini-3.8-flash,gemini-2.5-flash` |
 | `GEMINI_THINKING` | 아니오 | 기본값 `LOW` (빠름). `MINIMAL` / `MEDIUM` / `HIGH` / `OFF`. 지원하지 않는 모델이면 자동으로 끄고 다시 시도 |
 | `HISTORY_TTL_MINUTES` | 아니오 | 기본값 `360`. 이 시간 동안 말이 없으면 새 대화로 시작 |
 | `MAX_HISTORY_TURNS` | 아니오 | 기본값 `20`. 기억할 질문·답 수 |
